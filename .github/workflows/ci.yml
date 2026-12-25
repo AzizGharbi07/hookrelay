@@ -21,6 +21,8 @@ jobs:
 
       - name: Set up buf
         uses: bufbuild/buf-setup-action@v1
+        with:
+          github_token: ${{ github.token }}
 
       - name: Lint protobuf contract
         run: buf lint
@@ -30,6 +32,9 @@ jobs:
 
       - name: Test with race detector
         run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Run Go micro-benchmarks
+        run: go test -bench=. -benchmem -benchtime=500ms -run='^$' ./internal/...
 
       - name: Lint with golangci-lint
         uses: golangci/golangci-lint-action@v7
@@ -87,6 +92,12 @@ jobs:
           HOOKRELAY_TEST_SINK_INTERNAL: "http://sink-sim:8081"
           HOOKRELAY_TEST_SINK_HOST: "http://127.0.0.1:8081"
         run: go test -v -tags=integration ./tests/integration/...
+
+      - name: Run k6 sustained ingest & delivery benchmark
+        run: docker compose --profile loadtest run --rm k6 run /scripts/ingest_and_deliver.js
+
+      - name: Run k6 chaos retry, DLQ & replay benchmark
+        run: docker compose --profile loadtest run --rm k6 run /scripts/chaos_retry_dlq.js
 
       - name: Show logs on failure
         if: failure()

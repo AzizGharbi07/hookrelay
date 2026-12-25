@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: HookRelay Webhook Delivery & Retry API
-  version: 0.3.0
+  version: 1.0.0
   description: High-throughput webhook ingestion, HMAC signing, retry scheduling, DLQ replay, and circuit breaker API.
 servers:
   - url: https://api.hookrelay.local
