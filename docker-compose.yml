@@ -1,0 +1,156 @@
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_USER: ${HOOKRELAY_DB_USER:-hookrelay}
+      POSTGRES_DB: ${HOOKRELAY_DB_NAME:-hookrelay}
+      POSTGRES_PASSWORD: ${HOOKRELAY_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${HOOKRELAY_DB_USER:-hookrelay} -d ${HOOKRELAY_DB_NAME:-hookrelay}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.11.0-alpine
+    command: ["-js", "-m", "8222", "-sd", "/data"]
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    volumes:
+      - nats_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ingest-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOOKRELAY_ENV: development
+      HOOKRELAY_HTTP_ADDR: ":8080"
+      HOOKRELAY_GRPC_ADDR: ":9090"
+      HOOKRELAY_METRICS_ADDR: ":9091"
+      HOOKRELAY_POSTGRES_DSN: ${HOOKRELAY_POSTGRES_DSN}
+      HOOKRELAY_REDIS_ADDR: redis:6379
+      HOOKRELAY_NATS_URL: nats://nats:4222
+      HOOKRELAY_AUTO_MIGRATE: "true"
+      HOOKRELAY_BOOTSTRAP_TENANT: ${HOOKRELAY_BOOTSTRAP_TENANT:-default}
+      HOOKRELAY_BOOTSTRAP_API_KEY: ${HOOKRELAY_BOOTSTRAP_API_KEY}
+      HOOKRELAY_ALLOW_PRIVATE_TARGETS: ${HOOKRELAY_ALLOW_PRIVATE_TARGETS:-true}
+      HOOKRELAY_ALLOW_HTTP_TARGETS: ${HOOKRELAY_ALLOW_HTTP_TARGETS:-true}
+      HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD: ${HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD:-5}
+      HOOKRELAY_CIRCUIT_COOLDOWN: ${HOOKRELAY_CIRCUIT_COOLDOWN:-5s}
+      HOOKRELAY_DEFAULT_MAX_RETRIES: ${HOOKRELAY_DEFAULT_MAX_RETRIES:-5}
+      HOOKRELAY_RETRY_BASE_DELAY: ${HOOKRELAY_RETRY_BASE_DELAY:-150ms}
+      HOOKRELAY_RETRY_MAX_DELAY: ${HOOKRELAY_RETRY_MAX_DELAY:-2s}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+      - "127.0.0.1:9091:9091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  delivery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOOKRELAY_ENV: development
+      HOOKRELAY_METRICS_ADDR: ":9091"
+      HOOKRELAY_POSTGRES_DSN: ${HOOKRELAY_POSTGRES_DSN}
+      HOOKRELAY_REDIS_ADDR: redis:6379
+      HOOKRELAY_NATS_URL: nats://nats:4222
+      HOOKRELAY_WORKER_CONCURRENCY: ${HOOKRELAY_WORKER_CONCURRENCY:-16}
+      HOOKRELAY_ALLOW_PRIVATE_TARGETS: ${HOOKRELAY_ALLOW_PRIVATE_TARGETS:-true}
+      HOOKRELAY_ALLOW_HTTP_TARGETS: ${HOOKRELAY_ALLOW_HTTP_TARGETS:-true}
+      HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD: ${HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD:-5}
+      HOOKRELAY_CIRCUIT_COOLDOWN: ${HOOKRELAY_CIRCUIT_COOLDOWN:-5s}
+      HOOKRELAY_DEFAULT_MAX_RETRIES: ${HOOKRELAY_DEFAULT_MAX_RETRIES:-5}
+      HOOKRELAY_RETRY_BASE_DELAY: ${HOOKRELAY_RETRY_BASE_DELAY:-150ms}
+      HOOKRELAY_RETRY_MAX_DELAY: ${HOOKRELAY_RETRY_MAX_DELAY:-2s}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    ports:
+      - "127.0.0.1:9092:9091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      ingest-api:
+        condition: service_started
+
+  sink-sim:
+    build:
+      context: .
+      dockerfile: Dockerfile.sink
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SINK_ADDR: ":8081"
+    ports:
+      - "8081:8081"
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    profiles: ["observability"]
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9095:9090"
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${HOOKRELAY_GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${HOOKRELAY_GRAFANA_ADMIN_PASSWORD}
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+
+  jaeger:
+    image: jaegertracing/jaeger:2.4.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+
+volumes:
+  pg_data:
+  nats_data:

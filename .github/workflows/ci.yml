@@ -36,6 +36,124 @@ jobs:
         with:
           version: v2.1.6
 
+  integration-and-k6:
+    runs-on: ubuntu-latest
+    env:
+      HOOKRELAY_DB_USER: hookrelay
+      HOOKRELAY_DB_NAME: hookrelay
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Generate ephemeral CI credentials
+        run: |
+          DB_PW="$(openssl rand -hex 12)"
+          API_HEX="$(openssl rand -hex 16)"
+          GRAF_PW="$(openssl rand -hex 12)"
+          echo "HOOKRELAY_DB_PASSWORD=$DB_PW" >> "$GITHUB_ENV"
+          echo "HOOKRELAY_POSTGRES_DSN=postgres://hookrelay:${DB_PW}@postgres:5432/hookrelay?sslmode=disable" >> "$GITHUB_ENV"
+          echo "HOOKRELAY_HOST_POSTGRES_DSN=postgres://hookrelay:${DB_PW}@127.0.0.1:5432/hookrelay?sslmode=disable" >> "$GITHUB_ENV"
+          echo "HOOKRELAY_BOOTSTRAP_API_KEY=hrk_${API_HEX}" >> "$GITHUB_ENV"
+          echo "HOOKRELAY_GRAFANA_ADMIN_PASSWORD=$GRAF_PW" >> "$GITHUB_ENV"
+
+      - name: Validate Compose config
+        run: |
+          docker compose config --quiet
+          docker compose --profile observability config --quiet
+
+      - name: Start full Docker Compose stack
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/readyz >/dev/null && curl -sf http://127.0.0.1:8081/healthz >/dev/null; then
+              echo "Stack is ready!"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8080/readyz
+
+      - name: Run live E2E integration tests
+        env:
+          HOOKRELAY_POSTGRES_DSN: ${{ env.HOOKRELAY_HOST_POSTGRES_DSN }}
+          HOOKRELAY_TEST_HTTP: "http://127.0.0.1:8080"
+          HOOKRELAY_TEST_GRPC: "127.0.0.1:9090"
+          HOOKRELAY_TEST_SINK_INTERNAL: "http://sink-sim:8081"
+          HOOKRELAY_TEST_SINK_HOST: "http://127.0.0.1:8081"
+        run: go test -v -tags=integration ./tests/integration/...
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+
+      - name: Tear down Compose stack
+        if: always()
+        run: docker compose down -v
+
+  k8s-helm-terraform-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Lint Helm chart & validate manifests with kubeconform
+        run: |
+          helm lint deploy/helm/hookrelay
+          helm lint deploy/helm/hookrelay -f deploy/helm/hookrelay/values-kind.yaml
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
+          helm template hookrelay deploy/helm/hookrelay | kubeconform -strict -summary
+          helm template hookrelay deploy/helm/hookrelay -f deploy/helm/hookrelay/values-kind.yaml | kubeconform -strict -summary
+
+      - name: Validate Terraform formatting & configuration
+        run: |
+          terraform fmt -check -recursive deploy/terraform
+          terraform -chdir=deploy/terraform/environments/local-kind init -backend=false
+          terraform -chdir=deploy/terraform/environments/local-kind validate
+          terraform -chdir=deploy/terraform/environments/production-example init -backend=false
+          terraform -chdir=deploy/terraform/environments/production-example validate
+
+      - name: Build container images for kind
+        run: |
+          docker build -t hookrelay-api:ci -f Dockerfile.api .
+          docker build -t hookrelay-worker:ci -f Dockerfile.worker .
+          docker build -t hookrelay-sink:ci -f Dockerfile.sink .
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: hookrelay
+          config: deploy/kind/cluster-config.yaml
+
+      - name: Load images, install Helm chart, and run helm test
+        run: |
+          kind load docker-image hookrelay-api:ci hookrelay-worker:ci hookrelay-sink:ci --name hookrelay
+          DB_PW="$(openssl rand -hex 12)"
+          API_HEX="$(openssl rand -hex 16)"
+          helm upgrade --install hookrelay deploy/helm/hookrelay \
+            -f deploy/helm/hookrelay/values-kind.yaml \
+            --set-string secrets.postgresPassword="$DB_PW" \
+            --set-string secrets.postgresDSN="postgres://hookrelay:${DB_PW}@hookrelay-postgres:5432/hookrelay?sslmode=disable" \
+            --set-string secrets.bootstrapAPIKey="hrk_${API_HEX}" \
+            --wait --timeout 180s
+          kubectl get pods,svc,hpa,pdb,networkpolicy
+          helm test hookrelay --logs
+
   security-gate:
     runs-on: ubuntu-latest
     permissions:

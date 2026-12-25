@@ -1,0 +1,33 @@
+groups:
+  - name: hookrelay.rules
+    rules:
+      - alert: HighDeliveryFailureRate
+        expr: |
+          sum(rate(hookrelay_deliveries_total{status=~"retry|dlq|terminal"}[2m]))
+          / clamp_min(sum(rate(hookrelay_deliveries_total[2m])), 0.001) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HookRelay delivery failure rate exceeds 10%"
+      - alert: DLQGrowthAlert
+        expr: increase(hookrelay_dlq_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HookRelay dead-letter queue is growing rapidly"
+      - alert: CircuitBreakerOpen
+        expr: hookrelay_circuit_state == 2
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "One or more webhook endpoint circuit breakers are OPEN"
+      - alert: HighDeliveryLatencyP95
+        expr: histogram_quantile(0.95, sum(rate(hookrelay_delivery_duration_seconds_bucket[5m])) by (le)) > 1.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HookRelay outbound delivery p95 latency exceeds 1.5s"
