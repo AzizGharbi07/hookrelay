@@ -57,6 +57,8 @@ services:
       HOOKRELAY_AUTO_MIGRATE: "true"
       HOOKRELAY_BOOTSTRAP_TENANT: ${HOOKRELAY_BOOTSTRAP_TENANT:-default}
       HOOKRELAY_BOOTSTRAP_API_KEY: ${HOOKRELAY_BOOTSTRAP_API_KEY}
+      HOOKRELAY_DEFAULT_TENANT_RPS: ${HOOKRELAY_DEFAULT_TENANT_RPS:-1000}
+      HOOKRELAY_DEFAULT_TENANT_BURST: ${HOOKRELAY_DEFAULT_TENANT_BURST:-2000}
       HOOKRELAY_ALLOW_PRIVATE_TARGETS: ${HOOKRELAY_ALLOW_PRIVATE_TARGETS:-true}
       HOOKRELAY_ALLOW_HTTP_TARGETS: ${HOOKRELAY_ALLOW_HTTP_TARGETS:-true}
       HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD: ${HOOKRELAY_CIRCUIT_FAILURE_THRESHOLD:-5}
@@ -150,6 +152,19 @@ services:
     ports:
       - "127.0.0.1:16686:16686"
       - "127.0.0.1:4317:4317"
+
+  k6:
+    image: grafana/k6:0.56.0
+    profiles: ["loadtest"]
+    environment:
+      HOOKRELAY_API_URL: http://ingest-api:8080
+      HOOKRELAY_SINK_URL: http://sink-sim:8081
+      HOOKRELAY_API_KEY: ${HOOKRELAY_BOOTSTRAP_API_KEY}
+    volumes:
+      - ./loadtest/k6:/scripts:ro
+    depends_on:
+      - ingest-api
+      - sink-sim
 
 volumes:
   pg_data:
