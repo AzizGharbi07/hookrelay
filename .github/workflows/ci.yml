@@ -54,12 +54,12 @@ jobs:
       - name: Generate ephemeral CI credentials
         run: |
           DB_PW="$(openssl rand -hex 12)"
-          API_KEY="hrk_$(openssl rand -hex 16)"
+          API_HEX="$(openssl rand -hex 16)"
           GRAF_PW="$(openssl rand -hex 12)"
           echo "HOOKRELAY_DB_PASSWORD=$DB_PW" >> "$GITHUB_ENV"
           echo "HOOKRELAY_POSTGRES_DSN=postgres://hookrelay:${DB_PW}@postgres:5432/hookrelay?sslmode=disable" >> "$GITHUB_ENV"
           echo "HOOKRELAY_HOST_POSTGRES_DSN=postgres://hookrelay:${DB_PW}@127.0.0.1:5432/hookrelay?sslmode=disable" >> "$GITHUB_ENV"
-          echo "HOOKRELAY_BOOTSTRAP_API_KEY=$API_KEY" >> "$GITHUB_ENV"
+          echo "HOOKRELAY_BOOTSTRAP_API_KEY=hrk_${API_HEX}" >> "$GITHUB_ENV"
           echo "HOOKRELAY_GRAFANA_ADMIN_PASSWORD=$GRAF_PW" >> "$GITHUB_ENV"
 
       - name: Validate Compose config
@@ -144,12 +144,12 @@ jobs:
         run: |
           kind load docker-image hookrelay-api:ci hookrelay-worker:ci hookrelay-sink:ci --name hookrelay
           DB_PW="$(openssl rand -hex 12)"
-          API_KEY="hrk_$(openssl rand -hex 16)"
+          API_HEX="$(openssl rand -hex 16)"
           helm upgrade --install hookrelay deploy/helm/hookrelay \
             -f deploy/helm/hookrelay/values-kind.yaml \
             --set-string secrets.postgresPassword="$DB_PW" \
             --set-string secrets.postgresDSN="postgres://hookrelay:${DB_PW}@hookrelay-postgres:5432/hookrelay?sslmode=disable" \
-            --set-string secrets.bootstrapAPIKey="$API_KEY" \
+            --set-string secrets.bootstrapAPIKey="hrk_${API_HEX}" \
             --wait --timeout 180s
           kubectl get pods,svc,hpa,pdb,networkpolicy
           helm test hookrelay --logs

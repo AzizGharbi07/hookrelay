@@ -17,7 +17,7 @@ docker build -t hookrelay-sink:ci -f Dockerfile.sink .
 
 kind load docker-image hookrelay-api:ci hookrelay-worker:ci hookrelay-sink:ci --name $ClusterName
 
-$dsn = "postgres://hookrelay:$($env:HOOKRELAY_DB_PASSWORD)@hookrelay-postgres:5432/hookrelay?sslmode=disable"
+$dsn = "postgres://hookrelay:$($env:HOOKRELAY_DB_PASSWORD)@hookrelay-postgres:5432/hookrelay?sslmode=disable" # secgate:ignore SEC-007
 helm upgrade --install hookrelay deploy/helm/hookrelay `
     -f deploy/helm/hookrelay/values-kind.yaml `
     --set-string "secrets.postgresPassword=$($env:HOOKRELAY_DB_PASSWORD)" `

@@ -9,12 +9,12 @@ resource "random_password" "bootstrap_api_key" {
 }
 
 resource "helm_release" "hookrelay" {
-  name       = var.release_name
-  namespace  = var.namespace
-  chart      = var.chart_path
-  values     = [for f in var.values_files : file(f)]
-  wait       = true
-  timeout    = 180
+  name      = var.release_name
+  namespace = var.namespace
+  chart     = var.chart_path
+  values    = [for f in var.values_files : file(f)]
+  wait      = true
+  timeout   = 180
 
   set {
     name  = "api.image.tag"
