@@ -1,0 +1,8 @@
+.git
+.github
+bin
+dist
+deploy/terraform
+*.out
+*.md
+.env

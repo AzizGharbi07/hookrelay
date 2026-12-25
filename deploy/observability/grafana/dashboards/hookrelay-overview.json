@@ -1,0 +1,48 @@
+{
+  "title": "HookRelay Overview",
+  "uid": "hookrelay-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Event Ingestion RPS",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (result) (rate(hookrelay_events_ingested_total[1m]))", "legendFormat": "{{result}}" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Delivery Outcomes (req/s)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (status) (rate(hookrelay_deliveries_total[1m]))", "legendFormat": "{{status}}" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Delivery Latency p50 / p95 / p99",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(hookrelay_delivery_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(hookrelay_delivery_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p95" },
+        { "expr": "histogram_quantile(0.99, sum(rate(hookrelay_delivery_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p99" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Open Circuit Breakers",
+      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 8 },
+      "targets": [{ "expr": "count(hookrelay_circuit_state == 2) or vector(0)" }]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Rate-Limited Requests (5m)",
+      "gridPos": { "x": 18, "y": 8, "w": 6, "h": 8 },
+      "targets": [{ "expr": "sum(increase(hookrelay_rate_limited_total[5m])) or vector(0)" }]
+    }
+  ]
+}
