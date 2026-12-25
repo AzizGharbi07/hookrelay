@@ -49,6 +49,7 @@ jobs:
         uses: AzizGharbi07/secgate@v1
         with:
           path: "."
+          config: ".secgate.yml"
           scanners: "secrets,container"
           fail-on: "high"
           upload-sarif: "true"
