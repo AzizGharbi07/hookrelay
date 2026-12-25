@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "hookrelay.fullname" . }}-smoke-test
+  labels:
+    {{- include "hookrelay.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: smoke
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-c"]
+      args:
+        - |
+          set -eu
+          API="http://{{ include "hookrelay.fullname" . }}-api:8080"
+          SINK="http://{{ include "hookrelay.fullname" . }}-sink-sim:8081"
+          echo "Checking /healthz and /readyz..."
+          curl -sf "$API/healthz"
+          curl -sf "$API/readyz"
+          {{- if .Values.sinkSim.enabled }}
+          echo "Creating endpoint against sink-sim..."
+          EP_ID=$(curl -sf -X POST "$API/api/v1/endpoints" \
+            -H "Authorization: Bearer $HOOKRELAY_BOOTSTRAP_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"url\":\"$SINK/webhook/ok\"}" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+          test -n "$EP_ID"
+          echo "Publishing smoke webhook event..."
+          curl -sf -X POST "$API/api/v1/events" \
+            -H "Authorization: Bearer $HOOKRELAY_BOOTSTRAP_API_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Idempotency-Key: helm-smoke-1" \
+            -d "{\"endpoint_id\":\"$EP_ID\",\"event_type\":\"helm.smoke\",\"payload\":{\"ok\":true}}"
+          echo "Waiting for delivery to sink-sim..."
+          for i in $(seq 1 20); do
+            COUNT=$(curl -sf "$SINK/stats" | sed -n 's/.*"received":\([0-9]*\).*/\1/p')
+            if [ "${COUNT:-0}" -ge 1 ]; then
+              echo "Smoke delivery verified (received=$COUNT)"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Smoke delivery timed out"
+          exit 1
+          {{- end }}
+      env:
+        - name: HOOKRELAY_BOOTSTRAP_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "hookrelay.secretName" . }}
+              key: HOOKRELAY_BOOTSTRAP_API_KEY

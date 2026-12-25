@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hookrelay.fullname" . }}-api
+  labels:
+    {{- include "hookrelay.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: ingest-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+    - name: metrics
+      port: 9091
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hookrelay.fullname" . }}-worker
+  labels:
+    {{- include "hookrelay.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: delivery-worker
+  ports:
+    - name: metrics
+      port: 9091
+      targetPort: metrics
+{{- if .Values.sinkSim.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hookrelay.fullname" . }}-sink-sim
+  labels:
+    {{- include "hookrelay.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: sink-sim
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+{{- end }}

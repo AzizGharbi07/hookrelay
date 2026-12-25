@@ -1,0 +1,55 @@
+{{- if .Values.sinkSim.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hookrelay.fullname" . }}-sink-sim
+  labels:
+    {{- include "hookrelay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sink-sim
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: sink-sim
+  template:
+    metadata:
+      labels:
+        {{- include "hookrelay.labels" . | nindent 8 }}
+        app.kubernetes.io/component: sink-sim
+    spec:
+      serviceAccountName: {{ include "hookrelay.fullname" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sink-sim
+          image: "{{ .Values.sinkSim.image.repository }}:{{ .Values.sinkSim.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8081
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.sinkSim.resources | nindent 12 }}
+{{- end }}

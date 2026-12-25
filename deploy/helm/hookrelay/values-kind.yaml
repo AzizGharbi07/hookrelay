@@ -1,0 +1,62 @@
+imagePullPolicy: Never
+
+api:
+  replicaCount: 1
+  image:
+    repository: hookrelay-api
+    tag: "ci"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
+  hpa:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
+
+worker:
+  replicaCount: 1
+  concurrency: 8
+  image:
+    repository: hookrelay-worker
+    tag: "ci"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
+  hpa:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
+
+sinkSim:
+  enabled: true
+  image:
+    repository: hookrelay-sink
+    tag: "ci"
+
+config:
+  env: staging
+  allowPrivateTargets: "true"
+  allowHTTPTargets: "true"
+  retryBaseDelay: "100ms"
+  retryMaxDelay: "1s"
+
+dependencies:
+  bundled:
+    enabled: true
+
+networkPolicy:
+  enabled: true
+
+pdb:
+  enabled: true
+  minAvailable: 1
