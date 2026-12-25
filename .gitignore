@@ -1,0 +1,25 @@
+# Binaries & build artifacts
+bin/
+dist/
+*.exe
+*.out
+coverage.out
+coverage.html
+
+# Environment files
+.env
+.env.local
+
+# Terraform local state
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
