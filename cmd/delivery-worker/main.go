@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,9 +26,16 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load("delivery-worker")
 	if err != nil {
-		panic(err)
+		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel, os.Stdout)
 
@@ -36,8 +44,7 @@ func main() {
 
 	shutdownTrace, err := observability.InitTracing(ctx, cfg.ServiceName, version.Version, cfg.OTLPEndpoint)
 	if err != nil {
-		logger.Error("init tracing failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("init tracing: %w", err)
 	}
 	defer func() { _ = shutdownTrace(context.Background()) }()
 
@@ -45,8 +52,7 @@ func main() {
 
 	pgStore, err := storage.NewPostgresStore(ctx, cfg.PostgresDSN)
 	if err != nil {
-		logger.Error("connect postgres failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("connect postgres: %w", err)
 	}
 	defer pgStore.Close()
 
@@ -59,8 +65,7 @@ func main() {
 
 	nq, err := queue.NewNATSQueue(ctx, cfg.NATSURL)
 	if err != nil {
-		logger.Error("connect nats jetstream failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("connect nats jetstream: %w", err)
 	}
 	defer nq.Close()
 
@@ -130,4 +135,5 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = opsSrv.Shutdown(shutdownCtx)
+	return nil
 }

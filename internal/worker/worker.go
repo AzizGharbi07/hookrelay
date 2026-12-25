@@ -200,13 +200,11 @@ func (w *Worker) HandleTask(ctx context.Context, task queue.DeliveryTask) {
 	now := w.cfg.NowFn()
 	sigHeader := signing.Sign(ep.SigningCurrent, now, ev.Payload)
 
-	reqCtx := ctx
-	var cancel context.CancelFunc
+	reqTimeout := w.cfg.DefaultTimeout
 	if ep.TimeoutMS > 0 {
-		reqCtx, cancel = context.WithTimeout(ctx, time.Duration(ep.TimeoutMS)*time.Millisecond)
-	} else {
-		reqCtx, cancel = context.WithTimeout(ctx, w.cfg.DefaultTimeout)
+		reqTimeout = time.Duration(ep.TimeoutMS) * time.Millisecond
 	}
+	reqCtx, cancel := context.WithTimeout(ctx, reqTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, ep.URL, bytes.NewReader(ev.Payload))

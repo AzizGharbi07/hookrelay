@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -24,9 +25,16 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load("ingest-api")
 	if err != nil {
-		panic(err)
+		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel, os.Stdout)
 
@@ -35,8 +43,7 @@ func main() {
 
 	shutdownTrace, err := observability.InitTracing(ctx, cfg.ServiceName, version.Version, cfg.OTLPEndpoint)
 	if err != nil {
-		logger.Error("init tracing failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("init tracing: %w", err)
 	}
 	defer func() { _ = shutdownTrace(context.Background()) }()
 
@@ -44,15 +51,13 @@ func main() {
 
 	pgStore, err := storage.NewPostgresStore(ctx, cfg.PostgresDSN)
 	if err != nil {
-		logger.Error("connect postgres failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("connect postgres: %w", err)
 	}
 	defer pgStore.Close()
 
 	if cfg.AutoMigrate {
 		if err := pgStore.Migrate(ctx); err != nil {
-			logger.Error("run database migrations failed", "error", err)
-			os.Exit(1)
+			return fmt.Errorf("run database migrations: %w", err)
 		}
 		logger.Info("database migrations applied")
 	}
@@ -61,8 +66,7 @@ func main() {
 		hash := security.HashAPIKey(cfg.BootstrapAPIKey)
 		t, err := pgStore.EnsureTenant(ctx, cfg.BootstrapTenant, hash, cfg.DefaultTenantRPS, cfg.DefaultTenantBurst)
 		if err != nil {
-			logger.Error("seed bootstrap tenant failed", "error", err)
-			os.Exit(1)
+			return fmt.Errorf("seed bootstrap tenant: %w", err)
 		}
 		logger.Info("bootstrap tenant ready", "tenant", t.Name, "tenant_id", t.ID.String())
 	}
@@ -79,8 +83,7 @@ func main() {
 
 	nq, err := queue.NewNATSQueue(ctx, cfg.NATSURL)
 	if err != nil {
-		logger.Error("connect nats jetstream failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("connect nats jetstream: %w", err)
 	}
 	defer nq.Close()
 
@@ -132,8 +135,7 @@ func main() {
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
-		logger.Error("listen grpc failed", "addr", cfg.GRPCAddr, "error", err)
-		os.Exit(1)
+		return fmt.Errorf("listen grpc %s: %w", cfg.GRPCAddr, err)
 	}
 	grpcSrv := api.NewGRPCServer(svc)
 
@@ -165,4 +167,5 @@ func main() {
 	grpcSrv.GracefulStop()
 	_ = httpSrv.Shutdown(shutdownCtx)
 	_ = metricsSrv.Shutdown(shutdownCtx)
+	return nil
 }
