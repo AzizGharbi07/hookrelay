@@ -1,0 +1,194 @@
+syntax = "proto3";
+
+package hookrelay.v1;
+
+option go_package = "github.com/AzizGharbi07/hookrelay/gen/proto/hookrelay/v1;hookrelayv1";
+
+import "google/protobuf/timestamp.proto";
+
+// WebhookService manages webhook endpoints, event publication, delivery inspection,
+// dead-letter queue replay, and circuit breaker state.
+service WebhookService {
+  rpc CreateEndpoint(CreateEndpointRequest) returns (CreateEndpointResponse);
+  rpc GetEndpoint(GetEndpointRequest) returns (GetEndpointResponse);
+  rpc ListEndpoints(ListEndpointsRequest) returns (ListEndpointsResponse);
+  rpc RotateEndpointSecret(RotateEndpointSecretRequest) returns (RotateEndpointSecretResponse);
+
+  rpc PublishEvent(PublishEventRequest) returns (PublishEventResponse);
+  rpc GetDelivery(GetDeliveryRequest) returns (GetDeliveryResponse);
+  rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse);
+
+  rpc ListDLQ(ListDLQRequest) returns (ListDLQResponse);
+  rpc ReplayDLQ(ReplayDLQRequest) returns (ReplayDLQResponse);
+  rpc ReplayDLQBulk(ReplayDLQBulkRequest) returns (ReplayDLQBulkResponse);
+
+  rpc GetCircuitState(GetCircuitStateRequest) returns (GetCircuitStateResponse);
+}
+
+enum CircuitState {
+  CIRCUIT_STATE_UNSPECIFIED = 0;
+  CIRCUIT_STATE_CLOSED = 1;
+  CIRCUIT_STATE_HALF_OPEN = 2;
+  CIRCUIT_STATE_OPEN = 3;
+}
+
+message Endpoint {
+  string id = 1;
+  string tenant_id = 2;
+  string url = 3;
+  string key_hint = 4;
+  int32 max_retries = 5;
+  int32 timeout_ms = 6;
+  bool enabled = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message CreateEndpointRequest {
+  string url = 1;
+  int32 max_retries = 2;
+  int32 timeout_ms = 3;
+}
+
+message CreateEndpointResponse {
+  Endpoint endpoint = 1;
+  string signing_key_once = 2;
+}
+
+message GetEndpointRequest {
+  string id = 1;
+}
+
+message GetEndpointResponse {
+  Endpoint endpoint = 1;
+}
+
+message ListEndpointsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListEndpointsResponse {
+  repeated Endpoint endpoints = 1;
+}
+
+message RotateEndpointSecretRequest {
+  string id = 1;
+}
+
+message RotateEndpointSecretResponse {
+  Endpoint endpoint = 1;
+  string signing_key_once = 2;
+  google.protobuf.Timestamp rotated_at = 3;
+}
+
+message Event {
+  string id = 1;
+  string tenant_id = 2;
+  string endpoint_id = 3;
+  string event_type = 4;
+  string idempotency_key = 5;
+  bytes payload_json = 6;
+  string status = 7;
+  int32 attempts = 8;
+  int32 max_attempts = 9;
+  string last_error = 10;
+  google.protobuf.Timestamp next_attempt_at = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+}
+
+message DeliveryAttempt {
+  int64 id = 1;
+  string event_id = 2;
+  int32 attempt_number = 3;
+  int32 status_code = 4;
+  int32 latency_ms = 5;
+  string response_snippet = 6;
+  string error_message = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message PublishEventRequest {
+  string endpoint_id = 1;
+  string event_type = 2;
+  string idempotency_key = 3;
+  bytes payload_json = 4;
+}
+
+message PublishEventResponse {
+  Event event = 1;
+  bool deduplicated = 2;
+}
+
+message GetDeliveryRequest {
+  string id = 1;
+}
+
+message GetDeliveryResponse {
+  Event event = 1;
+  repeated DeliveryAttempt attempts = 2;
+}
+
+message ListDeliveriesRequest {
+  string endpoint_id = 1;
+  string status = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListDeliveriesResponse {
+  repeated Event deliveries = 1;
+}
+
+message DLQEntry {
+  string id = 1;
+  string event_id = 2;
+  string tenant_id = 3;
+  string endpoint_id = 4;
+  string reason = 5;
+  int32 replay_count = 6;
+  google.protobuf.Timestamp replayed_at = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message ListDLQRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  bool only_unreplayed = 3;
+}
+
+message ListDLQResponse {
+  repeated DLQEntry entries = 1;
+}
+
+message ReplayDLQRequest {
+  string event_id = 1;
+}
+
+message ReplayDLQResponse {
+  DLQEntry entry = 1;
+  Event event = 2;
+}
+
+message ReplayDLQBulkRequest {
+  string endpoint_id = 1;
+  int32 limit = 2;
+}
+
+message ReplayDLQBulkResponse {
+  int32 replayed_count = 1;
+  repeated string event_ids = 2;
+}
+
+message GetCircuitStateRequest {
+  string endpoint_id = 1;
+}
+
+message GetCircuitStateResponse {
+  string endpoint_id = 1;
+  CircuitState state = 2;
+  int32 consecutive_failures = 3;
+  int32 consecutive_successes = 4;
+  google.protobuf.Timestamp opened_until = 5;
+}
