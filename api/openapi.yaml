@@ -1,0 +1,246 @@
+openapi: 3.0.3
+info:
+  title: HookRelay Webhook Delivery & Retry API
+  version: 0.3.0
+  description: High-throughput webhook ingestion, HMAC signing, retry scheduling, DLQ replay, and circuit breaker API.
+servers:
+  - url: https://api.hookrelay.local
+    description: Production HTTPS endpoint
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: APIKey
+  schemas:
+    EndpointView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        key_hint: { type: string }
+        max_retries: { type: integer }
+        timeout_ms: { type: integer }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    EventView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        endpoint_id: { type: string, format: uuid }
+        event_type: { type: string }
+        idempotency_key: { type: string }
+        status: { type: string, enum: [pending, delivering, delivered, retrying, dead_letter] }
+        attempts: { type: integer }
+        max_attempts: { type: integer }
+        next_attempt_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DLQView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        endpoint_id: { type: string, format: uuid }
+        reason: { type: string }
+        replay_count: { type: integer }
+        replayed_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+  parameters:
+    LimitParam:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    OffsetParam:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Healthy
+  /readyz:
+    get:
+      summary: Readiness probe
+      security: []
+      responses:
+        "200":
+          description: Ready
+        "503":
+          description: Not ready
+  /api/v1/endpoints:
+    post:
+      summary: Register a webhook endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+                max_retries: { type: integer, minimum: 1, maximum: 20 }
+                timeout_ms: { type: integer, minimum: 100, maximum: 30000 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  endpoint: { $ref: "#/components/schemas/EndpointView" }
+                  signing_key_once: { type: string }
+    get:
+      summary: List tenant endpoints
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  endpoints:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/EndpointView" }
+  /api/v1/endpoints/{id}:
+    get:
+      summary: Get an endpoint
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+  /api/v1/endpoints/{id}/rotate-secret:
+    post:
+      summary: Rotate endpoint HMAC signing key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Rotated
+  /api/v1/endpoints/{id}/circuit:
+    get:
+      summary: Inspect endpoint circuit breaker state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Circuit state
+  /api/v1/events:
+    post:
+      summary: Publish a webhook event idempotently
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint_id, event_type, payload]
+              properties:
+                endpoint_id: { type: string, format: uuid }
+                event_type: { type: string }
+                idempotency_key: { type: string }
+                payload: { type: object }
+      responses:
+        "202":
+          description: Accepted
+        "200":
+          description: Deduplicated replay
+  /api/v1/deliveries:
+    get:
+      summary: List deliveries
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveries:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/EventView" }
+  /api/v1/deliveries/{id}:
+    get:
+      summary: Get delivery and attempt history
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+  /api/v1/dlq:
+    get:
+      summary: List dead-letter queue entries
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/DLQView" }
+  /api/v1/dlq/{event_id}/replay:
+    post:
+      summary: Replay a single dead-lettered event
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Replayed
+  /api/v1/dlq/replay-bulk:
+    post:
+      summary: Bulk replay unreplayed DLQ entries
+      responses:
+        "200":
+          description: Replayed
+  /api/v1/verify-signature:
+    post:
+      summary: Verify a webhook HMAC signature header
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Verification result
