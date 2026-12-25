@@ -46,6 +46,8 @@ jobs:
     env:
       HOOKRELAY_DB_USER: hookrelay
       HOOKRELAY_DB_NAME: hookrelay
+      HOOKRELAY_DEFAULT_TENANT_RPS: "5000"
+      HOOKRELAY_DEFAULT_TENANT_BURST: "10000"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

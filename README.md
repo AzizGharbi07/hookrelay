@@ -130,8 +130,10 @@ docker compose --profile loadtest run --rm k6 run /scripts/chaos_retry_dlq.js
 ### 2. Local Kubernetes (`kind` + Helm)
 
 ```bash
-export HOOKRELAY_DB_PASSWORD="$(openssl rand -hex 12)"
-export HOOKRELAY_BOOTSTRAP_API_KEY="hrk_$(openssl rand -hex 16)"
+# Set ephemeral local credentials (never commit real values)
+export HOOKRELAY_DB_PASSWORD=$(openssl rand -hex 12)
+API_HEX=$(openssl rand -hex 16)
+export HOOKRELAY_BOOTSTRAP_API_KEY=hrk_${API_HEX}
 
 ./scripts/kind-up.sh       # Windows: .\scripts\kind-up.ps1
 ```
