@@ -50,7 +50,8 @@ jobs:
         with:
           path: "."
           config: ".secgate.yml"
-          scanners: "secrets,container"
+          scanners: "secrets,container,openapi"
+          spec: "api/openapi.yaml"
           fail-on: "high"
           upload-sarif: "true"
           sarif-category: "hookrelay"
